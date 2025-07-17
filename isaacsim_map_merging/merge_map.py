@@ -1,11 +1,11 @@
 import rclpy
 from rclpy.node import Node
 from nav_msgs.msg import OccupancyGrid
-from sklearn.cluster import DBSCAN
-from collections import defaultdict
 import numpy as np
 import math
 import copy
+from isaacsim_map_merging.figure_out_diff import FigureOutDiff
+from std_msgs.msg import Float64MultiArray
 
 PI = math.pi
 
@@ -15,17 +15,22 @@ class MergeMapNode(Node):
         self.publisher = self.create_publisher(OccupancyGrid, 'merge_map', 10)  
 
         self.n = 2
-        self.theta = [0, 0] # [0] * self.n
-        self.xd = [0, 0] #[0] * self.n
-        self.yd = [0, 0] #[0] * self.n
+        self.theta = [0.0, 0.0] #[0] * self.n
+        self.xd = [0.0, 1.0] #[0] * self.n
+        self.yd = [0.0, -2.0] #[0] * self.n
 
-        self.state_update = False
+        self.initial_goal_pub = self.create_publisher(Float64MultiArray, '/initial_goal', 10)
+        self.pub_initial_goal_flag = False
 
         self.maps_list = [f"map{i}" for i in range(self.n)] 
+        self.diff_solver = FigureOutDiff(n_agents=self.n, logger=self.get_logger())
         
-        ####timer 같은거 (저장만 해뒀다가) 1초마다 합친다 
-        # timer_period = 1.0
-        # self.timer = self.create_timer(timer_period, self.diff_callback)
+        self.subscription = self.create_subscription(
+            OccupancyGrid,
+            '/merge_map',  # 토픽 이름 꼭 /merge_map로!
+            self.callback,
+            10
+        )
 
         for i in range(self.n):
             topic_name = f'/{self.maps_list[i]}'
@@ -34,6 +39,20 @@ class MergeMapNode(Node):
                 topic_name, 
                 lambda msg, l=i: self.map_callback(msg, l), 10))
             setattr(self, self.maps_list[i], None)
+            self.saved = False
+        
+    def callback(self, msg):
+            if not self.saved:
+                arr = np.array(msg.data)
+                np.savetxt('merge_map_data.txt', arr, fmt='%d')
+                self.saved = True
+
+    def initial_goal_callback(self):
+        if not self.pub_initial_goal_flag:    ###flag 실제로 맵 합치는 것 까지 하면 diff_update랑 해서 수정해야
+            msg = Float64MultiArray()
+            msg.data = [self.xd[0], self.yd[0], self.xd[1], self.yd[1]]
+            self.initial_goal_pub.publish(msg)
+            self.pub_initial_goal_flag = True
 
 
     def map_callback(self, msg, map_id):
@@ -41,158 +60,15 @@ class MergeMapNode(Node):
         if all(getattr(self, self.maps_list[j]) is not None for j in range(self.n)if j != map_id):
             maps = [getattr(self, self.maps_list[k]) for k in range(self.n)]
             # self.figure_out_diff(*maps)
+            if not self.diff_solver.diff_updated:
+                self.theta, self.xd, self.yd = self.diff_solver.figure_out_diff(*maps)
 
-            rotated_maps = [self.rotate_map(getattr(self, self.maps_list[k]), self.theta[k]) for k in range(self.n)]  
-            merged_msg = self.merge_maps(*rotated_maps) 
-            self.publisher.publish(merged_msg)  
-            
-            # if self.state_update:
-            #     rotated_maps = [self.rotate_map(getattr(self, self.maps_list[k]), self.theta[k]) for k in range(self.n)]  
-            #     merged_msg = self.merge_maps(*rotated_maps) 
-            #     self.publisher.publish(merged_msg)  
+            if self.diff_solver.diff_updated:
+                rotated_maps = [self.rotate_map(getattr(self, self.maps_list[k]), self.theta[k]) for k in range(self.n)]  
+                merged_msg = self.merge_maps(*rotated_maps) 
+                self.publisher.publish(merged_msg)  
+                self.initial_goal_callback()
 
-
-    def figure_out_diff(self, *maps): 
-
-        self.state_update = False
-
-        self.map_data = {k: {'r_diff': [], 'theta_diff': [], 'x_diff': [], 'y_diff': []} for k in range(len(maps))}
-        for k in range(len(maps)):
-            map_copy = self.cluster_map(copy.deepcopy(maps[k]))       
-            setattr(self, f'map_copy{k}', map_copy)
-
-            robot_x = - map_copy.info.origin.position.x
-            robot_y = - map_copy.info.origin.position.y
-
-            filtered_data = [-1] * len(map_copy.data)
-
-            for y in range(map_copy.info.height):
-                for x in range(map_copy.info.width):
-                    i = x + y * map_copy.info.width
-
-                    x_diff = round(x * map_copy.info.resolution - robot_x, 2)
-                    y_diff = round(y * map_copy.info.resolution - robot_y, 2)
-                    theta_diff = round(math.atan2(y_diff, x_diff), 3)
-                    r_diff = round(math.sqrt(x_diff**2 + y_diff**2), 3)
-
-                    if ((map_copy.data[i] > 65)):
-                        filtered_data[i] = map_copy.data[i]
-
-                        self.map_data[k]['r_diff'].append(r_diff)
-                        self.map_data[k]['theta_diff'].append(theta_diff)
-                        self.map_data[k]['x_diff'].append(x_diff)
-                        self.map_data[k]['y_diff'].append(y_diff)
-
-            self.get_logger().info(f"map_data[{k}]['r_diff']: {self.map_data[k]['r_diff']}, ['theta_diff']: {self.map_data[k]['theta_diff']}")
-
-            map_copy.data = filtered_data
-            self.matched_data = {k: {'r_diff': [], 'theta_diff': [], 'x_diff': [], 'y_diff': [], 'base_theta_diff': []} for k in range(len(self.map_data))}
-
-            if (k == 0):
-                self.theta[0] = 0
-                self.xd[0] = 0
-                self.yd[0] = 0
-            else:
-                best_map_unified = -1
-                best_theta, best_xd, best_yd = None, None, None 
-
-                for i, r_parent in enumerate(self.map_data[0]['r_diff']):
-                    for compare_k in range(len(self.map_data)): 
-                        for j, r_child in enumerate(self.map_data[compare_k]['r_diff']):
-                            if (abs(r_parent - r_child) < 0.01):
-                                self.matched_data[compare_k]['r_diff'].append(r_child)
-                                self.matched_data[compare_k]['theta_diff'].append( - self.map_data[compare_k]['theta_diff'][j])
-                                self.matched_data[compare_k]['x_diff'].append(self.map_data[0]['x_diff'][i])
-                                self.matched_data[compare_k]['y_diff'].append(self.map_data[0]['y_diff'][i])
-                                self.matched_data[compare_k]['base_theta_diff'].append( - self.map_data[0]['theta_diff'][i])
-
-                    for n in range(len(self.matched_data[compare_k]['theta_diff'])):
-                        map_parent = self.rotate_map(getattr(self, f'map_copy0'), self.matched_data[compare_k]['base_theta_diff'][n])
-                        map_child = self.rotate_map(getattr(self, f'map_copy{compare_k}'), self.matched_data[compare_k]['theta_diff'][n])
-
-                        # self.get_logger().info('################################################')
-                        # self.get_logger().info(f"theta0, theta1: { - self.matched_data[compare_k]['base_theta_diff'][n]}, { - self.matched_data[compare_k]['theta_diff'][n]}")
-                        
-                        map_unified = self.merge_two_maps(map_parent, map_child)
-         
-
-
-
-                        if (map_unified > 65):
-                            self.get_logger().info(f'!!!!SUCCESS!!!! {map_unified}')
-
-                            if (map_unified > best_map_unified):
-                                best_map_unified = map_unified
-
-                                theta_1to0 = self.matched_data[compare_k]['theta_diff'][n] - self.matched_data[compare_k]['base_theta_diff'][n]
-                                if (theta_1to0 >= 0):
-                                    best_theta = round(theta_1to0 - PI, 2)
-                                else:
-                                    best_theta = round(theta_1to0 + PI, 2)
-                                best_xd = self.matched_data[compare_k]['x_diff'][n]
-                                best_yd = self.matched_data[compare_k]['y_diff'][n]
-
-                if (best_map_unified != -1):
-                    self.theta[compare_k] = best_theta
-                    self.xd[compare_k] = best_xd
-                    self.yd[compare_k] = best_yd
-                    self.get_logger().info('@@SUCCESS@@SUCCESS@@SUCCESS@@SUCCESS@@SUCCESS@@SUCCESS@@SUCCESS@@')
-                    self.get_logger().info(f'theta:{self.theta}')
-                    self.get_logger().info(f'   xd:{self.xd}')
-                    self.get_logger().info(f'   yd:{self.yd}')
-                    self.state_update = True
-                else:
-                    self.get_logger().info('!!!FAIL!!!FAIL!!!FAIL!!!FAIL!!!FAIL!!!FAIL!!!FAIL!!!FAIL!!!FAIL!!!')
-                    # self.theta = None
-                    # self.xd = None
-                    # self.yd = None
-
-
-    def cluster_map(self, map_data):
-        points = []
-        width = map_data.info.width
-        height = map_data.info.height
-        eps = 40 * map_data.info.resolution
-
-        for y in range(height):
-            for x in range(width):
-                index = y * width + x
-                if map_data.data[index] >= 45:
-                    points.append((x, y))
-
-        points = np.array(points)
-
-        if len(points) == 0:
-            for y in range(height):
-                for x in range(width):
-                    index = y * width + x
-                    map_data.data[index] = -1
-            return map_data
-        
-        dbscan = DBSCAN(eps=eps, min_samples=1)
-        labels = dbscan.fit_predict(points)
-
-        cluster_sizes = {}
-        for label in set(labels):
-            if label == -1:
-                continue  
-            cluster_sizes[label] = (labels == label).sum()
-
-        for label, size in cluster_sizes.items():
-            if size >= 5:
-                for (x, y), cluster_label in zip(points, labels):
-                    if cluster_label == label:
-                        index = y * width + x
-                        map_data.data[index] = -1
-
-        occupied_indicates = {y * width + x for x, y in points}
-        for y in range(height):
-            for x in range(width):
-                index = y * width + x
-                if index not in occupied_indicates:
-                    map_data.data[index] = -1
-        return map_data
-  
 
     def rotate_map(self, map_data, angle, new_resolution=None):
         robot_x = -map_data.info.origin.position.x
@@ -237,58 +113,9 @@ class MergeMapNode(Node):
         rotated_map_msg.info.height = new_height
         rotated_map_msg.data = rotated_map_data
 
-        return rotated_map_msg
-
-
-    def merge_two_maps(self, map0, map1):
-        merged_map = OccupancyGrid()
-        merged_map.header = map0.header
-        merged_map.header.frame_id = 'map'
-        
-        min_x = min(map0.info.origin.position.x, map1.info.origin.position.x)
-        min_y = min(map0.info.origin.position.y, map1.info.origin.position.y)
-        
-        max_x = max(map0.info.origin.position.x + (map0.info.width * map0.info.resolution),
-                    map1.info.origin.position.x + (map1.info.width * map1.info.resolution))
-        
-        max_y = max(map0.info.origin.position.y + (map0.info.height * map0.info.resolution),
-                    map1.info.origin.position.y + (map1.info.height * map1.info.resolution))
-        
-        merged_map.info.origin.position.x = min_x
-        merged_map.info.origin.position.y = min_y
-        merged_map.info.resolution = min(map0.info.resolution, map1.info.resolution)
-        merged_map.info.width = int(np.ceil((max_x - min_x) / merged_map.info.resolution))
-        merged_map.info.height = int(np.ceil((max_y - min_y) / merged_map.info.resolution))
-        
-        merged_map.data = [-1] * (merged_map.info.width * merged_map.info.height)
-        
-        size_of_data = 0
-
-        for y in range(map0.info.height):
-            for x in range(map0.info.width):
-                i = x + y * map0.info.width
-                merged_x = int(np.floor((map0.info.origin.position.x + x * map0.info.resolution - min_x) / merged_map.info.resolution))
-                merged_y = int(np.floor((map0.info.origin.position.y + y * map0.info.resolution - min_y) / merged_map.info.resolution))
-                merged_i = merged_x + merged_y * merged_map.info.width
-                merged_map.data[merged_i] = int(0.5 * map0.data[i])
-        
-        for y in range(map1.info.height):
-            for x in range(map1.info.width):
-                i = x + y * map1.info.width
-                merged_x = int(np.floor((map1.info.origin.position.x + x * map1.info.resolution - min_x) / merged_map.info.resolution))
-                merged_y = int(np.floor((map1.info.origin.position.y + y * map1.info.resolution - min_y) / merged_map.info.resolution))
-                merged_i = merged_x + merged_y * merged_map.info.width
-                if merged_map.data[merged_i] == -1:
-                    merged_map.data[merged_i] = int(0.5 * map1.data[i])
-                else:
-                    merged_map.data[merged_i] = int(merged_map.data[merged_i] + 0.5 * map1.data[i])
-
-                if (merged_map.data[merged_i] > 60):
-                    size_of_data = size_of_data + merged_map.data[merged_i]
-                    
-        return size_of_data
+        return rotated_map_msg   
     
-    
+
     def merge_maps(self, *maps):
         merged_map = OccupancyGrid()
         merged_map.header = maps[0].header  
@@ -316,6 +143,9 @@ class MergeMapNode(Node):
                     merged_x = int(np.floor((maps[k].info.origin.position.x + self.xd[k] + x * maps[k].info.resolution - min_x) / merged_map.info.resolution))
                     merged_y = int(np.floor((maps[k].info.origin.position.y + self.yd[k] + y * maps[k].info.resolution - min_y) / merged_map.info.resolution))
                     merged_i = merged_x + merged_y * merged_map.info.width
+                    value = maps[k].data[i]
+                    if value == -1:
+                        continue  # -1이면 아예 추가 안함
                     if merged_map.data[merged_i] == -1:
                         ratio[merged_i] = 1
                         merged_map.data[merged_i] = maps[k].data[i]

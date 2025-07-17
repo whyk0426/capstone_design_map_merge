@@ -26,7 +26,7 @@ setup(
     tests_require=['pytest'],
     entry_points={
         'console_scripts': [
-            'goal_publisher = isaacsim_map_merging.goal_publisher:main',
+            # 'goal_publisher = isaacsim_map_merging.goal_publisher:main',
             'merge_map = isaacsim_map_merging.merge_map:main',
             'real_goal_publisher = isaacsim_map_merging.real_goal_publisher:main',
         ],
