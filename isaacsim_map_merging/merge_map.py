@@ -5,6 +5,7 @@ import numpy as np
 import math
 import copy
 from isaacsim_map_merging.figure_out_diff import FigureOutDiff
+from std_msgs.msg import Float64MultiArray
 
 PI = math.pi
 
@@ -14,13 +15,22 @@ class MergeMapNode(Node):
         self.publisher = self.create_publisher(OccupancyGrid, 'merge_map', 10)  
 
         self.n = 2
-        self.theta = [0] * self.n
-        self.xd = [0] * self.n
-        self.yd = [0] * self.n
+        self.theta = [0.0, 0.0] #[0] * self.n
+        self.xd = [0.0, 1.0] #[0] * self.n
+        self.yd = [0.0, -2.0] #[0] * self.n
+
+        self.initial_goal_pub = self.create_publisher(Float64MultiArray, '/initial_goal', 10)
+        self.pub_initial_goal_flag = False
 
         self.maps_list = [f"map{i}" for i in range(self.n)] 
         self.diff_solver = FigureOutDiff(n_agents=self.n, logger=self.get_logger())
         
+        self.subscription = self.create_subscription(
+            OccupancyGrid,
+            '/merge_map',  # 토픽 이름 꼭 /merge_map로!
+            self.callback,
+            10
+        )
 
         for i in range(self.n):
             topic_name = f'/{self.maps_list[i]}'
@@ -29,20 +39,36 @@ class MergeMapNode(Node):
                 topic_name, 
                 lambda msg, l=i: self.map_callback(msg, l), 10))
             setattr(self, self.maps_list[i], None)
+            self.saved = False
         
+    def callback(self, msg):
+            if not self.saved:
+                arr = np.array(msg.data)
+                np.savetxt('merge_map_data.txt', arr, fmt='%d')
+                self.saved = True
+
+    def initial_goal_callback(self):
+        if not self.pub_initial_goal_flag:    ###flag 실제로 맵 합치는 것 까지 하면 diff_update랑 해서 수정해야
+            msg = Float64MultiArray()
+            msg.data = [self.xd[0], self.yd[0], self.xd[1], self.yd[1]]
+            self.initial_goal_pub.publish(msg)
+            self.pub_initial_goal_flag = True
+
 
     def map_callback(self, msg, map_id):
         setattr(self, self.maps_list[map_id], msg)
         if all(getattr(self, self.maps_list[j]) is not None for j in range(self.n)if j != map_id):
             maps = [getattr(self, self.maps_list[k]) for k in range(self.n)]
             # self.figure_out_diff(*maps)
-            self.theta, self.xd, self.yd = self.diff_solver.figure_out_diff(*maps)
+            if not self.diff_solver.diff_updated:
+                self.theta, self.xd, self.yd = self.diff_solver.figure_out_diff(*maps)
 
-            # if self.diff_solver.diff_updated:
-            rotated_maps = [self.rotate_map(getattr(self, self.maps_list[k]), self.theta[k]) for k in range(self.n)]  
-            merged_msg = self.merge_maps(*rotated_maps) 
-            self.publisher.publish(merged_msg)  
-  
+            if self.diff_solver.diff_updated:
+                rotated_maps = [self.rotate_map(getattr(self, self.maps_list[k]), self.theta[k]) for k in range(self.n)]  
+                merged_msg = self.merge_maps(*rotated_maps) 
+                self.publisher.publish(merged_msg)  
+                self.initial_goal_callback()
+
 
     def rotate_map(self, map_data, angle, new_resolution=None):
         robot_x = -map_data.info.origin.position.x
@@ -117,6 +143,9 @@ class MergeMapNode(Node):
                     merged_x = int(np.floor((maps[k].info.origin.position.x + self.xd[k] + x * maps[k].info.resolution - min_x) / merged_map.info.resolution))
                     merged_y = int(np.floor((maps[k].info.origin.position.y + self.yd[k] + y * maps[k].info.resolution - min_y) / merged_map.info.resolution))
                     merged_i = merged_x + merged_y * merged_map.info.width
+                    value = maps[k].data[i]
+                    if value == -1:
+                        continue  # -1이면 아예 추가 안함
                     if merged_map.data[merged_i] == -1:
                         ratio[merged_i] = 1
                         merged_map.data[merged_i] = maps[k].data[i]

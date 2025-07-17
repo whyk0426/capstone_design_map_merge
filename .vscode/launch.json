@@ -1,0 +1,18 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "RDE: Launch simulation",
+            "type": "ros2",
+            "request": "launch",
+            "target": "/home/yk/ros2_ws/install/isaacsim_map_merging/share/isaacsim_map_merging/launch/action_part.launch.py",
+            "launch": [
+                "rviz",
+                "gz",
+                "gzclient",
+                "gzserver"
+            ],
+            
+        }
+    ]
+}

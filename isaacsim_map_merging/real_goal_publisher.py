@@ -6,6 +6,8 @@ from nav_msgs.msg import OccupancyGrid
 from sklearn.cluster import DBSCAN
 import numpy as np
 import math
+from std_msgs.msg import Float64MultiArray
+from scipy.ndimage import binary_dilation
 
 class GoalPublisher(Node):
     def __init__(self):
@@ -18,58 +20,76 @@ class GoalPublisher(Node):
         self.robot_y = 0.0
         self.goal_x = 0.0
         self.goal_y = 0.0
+        self.initialized_flag = False
 
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer,self)
         self.create_timer(0.1 ,self.robot_state_update)
-        self.subscriber = self.create_subscription(OccupancyGrid, '/merge_map', self.map_callback, 10)
+        self.initial_goal_sub = self.create_subscription(Float64MultiArray, '/initial_goal', self.initial_goal_callback, 10) #innital goal callback
+        self.subscriber = self.create_subscription(OccupancyGrid, '/merge_map', self.map_callback, 10)   
         self.publisher = self.create_publisher(PoseStamped, 'goal_position', 10)
+        # self.Lima_publisher = self.create_publisher(PoseStamped, '/Lima/goal_position', 10)
+        # self.Alpha_publisher = self.create_publisher(PoseStamped, '/Alpha/goal_position', 10)
 
+    def initial_goal_callback(self, msg):
+        if self.robot_frame == "Lima_base_link":
+            self.goal_x = msg.data[0]
+            self.goal_y = msg.data[1]
+        elif self.robot_frame == "Alpha_base_link":
+            self.goal_x = msg.data[2]
+            self.goal_y = msg.data[3]
+        self.initialized_flag = True
 
     def map_callback(self, msg):
-        error_x = self.goal_x - self.robot_x
-        error_y = self.goal_y - self.robot_y
-        if (math.sqrt(error_x * error_x + error_y * error_y)<0.05):
-            frontiers = self.find_frontiers(msg)
+        if self.initialized_flag == True:
+            error_x = self.goal_x - self.robot_x
+            error_y = self.goal_y - self.robot_y
 
-            width = frontiers.info.width
-            height = frontiers.info.height
-            resolution = frontiers.info.resolution
-            origin_x = frontiers.info.origin.position.x
-            origin_y = frontiers.info.origin.position.y
+            # self.get_logger().warn(f"x:{self.robot_x}, y:{self.robot_y}")
+            if (math.sqrt(error_x * error_x + error_y * error_y)<0.5):
+                frontiers = self.find_frontiers(msg, 50, 5)
 
-            min_dist = float('inf')
-            best_goal = None
+                width = frontiers.info.width
+                height = frontiers.info.height
+                resolution = frontiers.info.resolution
+                origin_x = frontiers.info.origin.position.x
+                origin_y = frontiers.info.origin.position.y
+
+                min_dist = float('inf')
+                best_goal = None
+                
+                for y in range(height):
+                    for x in range(width):
+                        index = y * width + x
+                        if frontiers.data[index] == 88:
+                            wx = x * resolution + origin_x
+                            wy = y * resolution + origin_y
+                            dist = math.hypot(self.robot_x - wx, self.robot_y - wy)
+                            if dist < min_dist:
+                                min_dist = dist
+                                best_goal = (wx, wy)
+                
+                if best_goal is None:
+                    self.get_logger().info("Exploring End")
+                    return
+
+                self.goal_x = best_goal[0]
+                self.goal_y = best_goal[1]
+
+                goal_msg = PoseStamped()
+                goal_msg.header.frame_id = 'map'
+                goal_msg.header.stamp = self.get_clock().now().to_msg()
+                goal_msg.pose.position.x = best_goal[0]
+                goal_msg.pose.position.y = best_goal[1]
+                goal_msg.pose.position.z = 0.0
+                goal_msg.pose.orientation.w = 1.0
+                
+                self.get_logger().info(f'@@@@@@@@@@@@@@@@@@@@@@@@@@')
+                self.get_logger().info(f'goal_position: {goal_msg.pose.position.x:.2f},{goal_msg.pose.position.y:.2f}')
             
-            for y in range(height):
-                for x in range(width):
-                    index = y * width + x
-                    if frontiers.data[index] == 0:
-                        wx = x * resolution + origin_x
-                        wy = y * resolution + origin_y
-                        dist = math.hypot(self.robot_x - wx, self.robot_y - wy)
-                        if dist < min_dist:
-                            min_dist = dist
-                            best_goal = (wx, wy)
-            
-            if best_goal is None:
-                self.get_logger().info("Exploring End")
-                return;
+                self.publisher.publish(goal_msg)
 
-            self.goal_x = best_goal[0]
-            self.goal_y = best_goal[1]
-
-            goal_msg = PoseStamped()
-            goal_msg.header.frame_id = 'map'
-            goal_msg.header.stamp = self.get_clock().now().to_msg()
-            goal_msg.pose.position.x = best_goal[0]
-            goal_msg.pose.position.y = best_goal[1]
-            goal_msg.pose.position.z = 0.0
-            goal_msg.pose.orientation.w = 1.0;
-        
-            self.publisher.publish(goal_msg)
-
-        return
+            return
         
 
 
@@ -83,73 +103,43 @@ class GoalPublisher(Node):
 
             self.robot_x = trans.transform.translation.x
             self.robot_y = trans.transform.translation.y
-            # z축 회전 정보도 필요하면 trans.transform.rotation.z, .w 등 사용
 
         except Exception as e:
             self.get_logger().warn(f"TF lookup failed: {e}")
 
 
-    def find_frontiers(self, map_data):
-        import numpy as np
-        from sklearn.cluster import DBSCAN
+    from scipy.ndimage import binary_dilation
 
+    def find_frontiers(self, map_data, obstacle_thresh=50, radius=5):
         width = map_data.info.width
         height = map_data.info.height
-        resolution = map_data.info.resolution
-        eps = 40 * resolution
-
-        frontier_points = []
+        arr = np.array(map_data.data).reshape((height, width))
+        
+        # 1. 장애물 팽창
+        obstacle_mask = arr > obstacle_thresh
+        structure = np.ones((2*radius+1, 2*radius+1), dtype=bool)
+        inflated_mask = binary_dilation(obstacle_mask, structure=structure)
+        
+        # 2. 3종류 값으로 정제 (-1로 초기화)
+        processed = np.full_like(arr, -1)
+        processed[inflated_mask] = 99         # 장애물
+        processed[((arr >= 0) & (arr < 50)) & (~inflated_mask)] = 0
+        # -1(미탐색)은 이미 디폴트
+        
+        # 3. 프론티어(90) 마킹
+        new_data = processed.copy()
         for y in range(height):
             for x in range(width):
-                index = y * width + x
-                if map_data.data[index] >= 0:
+                if new_data[y, x] == 0:
                     for dx, dy in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
                         nx, ny = x + dx, y + dy
                         if 0 <= nx < width and 0 <= ny < height:
-                            neighbor_index = ny * width + nx
-                            if map_data.data[neighbor_index] == -1:
-                                frontier_points.append([x, y])
-                                break
-
-        points = np.array(frontier_points)
-
-        # frontier가 없으면 전체를 -1로
-        if len(points) == 0:
-            for i in range(len(map_data.data)):
-                map_data.data[i] = -1
-            return map_data
-
-        dbscan = DBSCAN(eps=eps, min_samples=1)
-        labels = dbscan.fit_predict(points)
-
-        # 전체를 -1로 초기화
-        for i in range(len(map_data.data)):
-            map_data.data[i] = -1
-
-        for label in set(labels):
-            if label == -1:
-                continue
-
-            cluster = points[labels == label]
-            if len(cluster) < 5:
-                continue
-
-            # 중심 계산
-            mean_x = int(np.mean(cluster[:, 0]))
-            mean_y = int(np.mean(cluster[:, 1]))
-
-            min_dist = float('inf')
-            center_x, center_y = mean_x, mean_y
-            for x, y in cluster:
-                dist = (x - mean_x)**2 + (y - mean_y)**2
-                if dist < min_dist:
-                    min_dist = dist
-                    center_x, center_y = x, y
-
-            center_index = center_y * width + center_x
-            map_data.data[center_index] = 0  # 중심만 남김
-
+                            if new_data[ny, nx] == -1:
+                                new_data[y, x] = 88
+                                break  # 한 군데라도 -1 이면 프론티어(90)
+        map_data.data = new_data.flatten().tolist()
         return map_data
+
 
 
 def main(args=None):

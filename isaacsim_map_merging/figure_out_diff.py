@@ -11,10 +11,11 @@ class FigureOutDiff:
     def __init__(self, n_agents=2, logger=None):
         self.start_time = time.time()
         self.n = n_agents
-        self.theta = [0, 0] #[0] * self.n
-        self.xd = [0, 1] #[0] * self.n
-        self.yd = [0, -2] #[0] * self.n
+        self.theta = [0] * self.n
+        self.xd = [0] * self.n
+        self.yd = [0] * self.n
         self.diff_updated = False
+        self.diff_updated = True    # 일단 무조건 합쳐지게 True로
         self.logger = logger
 
     def figure_out_diff(self, *maps): 
@@ -85,11 +86,11 @@ class FigureOutDiff:
 
         if best_score != -1:
             # elapsed = time.time() - start_time
-            elapsed = time.time() - self.start_time
+            figuring_out_diff_time = time.time() - self.start_time
             self.theta[1] = best_theta
             self.xd[1] = best_xd
             self.yd[1] = best_yd
-            self.logger.info(f"@@SUCCESS@@ elapse time {elapsed:.3f} s")
+            self.logger.info(f"@@SUCCESS@@ score {best_score:.3f} figuring_out_diff_time {figuring_out_diff_time:.3f}s ")
             self.logger.info(f'theta: {self.theta}')
             self.logger.info(f'   xd: {self.xd}')
             self.logger.info(f'   yd: {self.yd}')
@@ -104,25 +105,31 @@ class FigureOutDiff:
         points = []
         width = map_data.info.width
         height = map_data.info.height
-        eps = 20 * map_data.info.resolution
-
+        eps = 40 * map_data.info.resolution  #20
+        # self.logger.info(f'eps: {eps}')
+ 
         for y in range(height):
             for x in range(width):
                 i = y * width + x
-                if map_data.data[i] >= 45:
+                if map_data.data[i] >= 50: #65
                     points.append((x, y))
 
         points = np.array(points)
         if len(points) == 0:
             map_data.data = [-1] * (width * height)
+            self.logger.info(f"[DEBUG] clustering fail")
             return map_data
 
         dbscan = DBSCAN(eps=eps, min_samples=1)
         labels = dbscan.fit_predict(points)
         cluster_sizes = {label: (labels == label).sum() for label in set(labels) if label != -1}
 
+        num_clusters = len(cluster_sizes)
+        clustering_time = time.time() - self.start_time
+        self.logger.info(f"[DEBUG] DBSCAN found {num_clusters} clustering_time {clustering_time:.3f}s")
+
         for (x, y), label in zip(points, labels):
-            if label in cluster_sizes and cluster_sizes[label] >= 6:
+            if label in cluster_sizes and cluster_sizes[label] > 5:
                 i = y * width + x
                 map_data.data[i] = -1
 

@@ -59,28 +59,28 @@ def generate_launch_description():
             output='screen',
             arguments=['0', '0', '0', '0', '0', '0', 'map', 'Merge_map']
         ),
+        # Node(
+        #     package='isaacsim_map_merging',
+        #     executable='goal_publisher',
+        #     parameters=[{'use_sim_time': True},
+        #                 ],
+        # ),
         Node(
             package='isaacsim_map_merging',
-            executable='goal_publisher',
+            namespace='Lima',
+            executable='real_goal_publisher',
             parameters=[{'use_sim_time': True},
+                        {'robot_frame': 'Lima_base_link'},
                         ],
         ),
-        # Node(
-        #     package='isaacsim_map_merging',
-        #     namespace='Lima',
-        #     executable='real_goal_publisher',
-        #     parameters=[{'use_sim_time': True},
-        #                 {'robot_frame': 'Lima_base_link'},
-        #                 ],
-        # ),
-        # Node(
-        #     package='isaacsim_map_merging',
-        #     namespace='Alpha',
-        #     executable='real_goal_publisher',
-        #     parameters=[{'use_sim_time': True},
-        #                 {'robot_frame': 'Alpha_base_link'},
-        #                 ],
-        # ),
+        Node(
+            package='isaacsim_map_merging',
+            namespace='Alpha',
+            executable='real_goal_publisher',
+            parameters=[{'use_sim_time': True},
+                        {'robot_frame': 'Alpha_base_link'},
+                        ],
+        ),
 
         Node(
             package='tf2_ros',
