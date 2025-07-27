@@ -6,6 +6,7 @@ import math
 import copy
 from isaacsim_map_merging.figure_out_diff import FigureOutDiff
 from std_msgs.msg import Float64MultiArray
+from sensor_msgs.msg import LaserScan
 
 PI = math.pi
 
@@ -15,22 +16,15 @@ class MergeMapNode(Node):
         self.publisher = self.create_publisher(OccupancyGrid, 'merge_map', 10)  
 
         self.n = 2
-        self.theta = [0.0, 0.0] #[0] * self.n
-        self.xd = [0.0, 1.0] #[0] * self.n
-        self.yd = [0.0, -2.0] #[0] * self.n
+        self.theta = [0.0] * self.n#[0.0, 0.0] #
+        self.xd = [0.0] * self.n#[0.0, 1.0] #
+        self.yd = [0.0] * self.n#[0.0, -2.0] #
 
         self.initial_goal_pub = self.create_publisher(Float64MultiArray, '/initial_goal', 10)
         self.pub_initial_goal_flag = False
 
         self.maps_list = [f"map{i}" for i in range(self.n)] 
-        self.diff_solver = FigureOutDiff(n_agents=self.n, logger=self.get_logger())
-        
-        self.subscription = self.create_subscription(
-            OccupancyGrid,
-            '/merge_map',  # 토픽 이름 꼭 /merge_map로!
-            self.callback,
-            10
-        )
+        self.scan_list = [f"scan{i}" for i in range(self.n)] 
 
         for i in range(self.n):
             topic_name = f'/{self.maps_list[i]}'
@@ -39,14 +33,17 @@ class MergeMapNode(Node):
                 topic_name, 
                 lambda msg, l=i: self.map_callback(msg, l), 10))
             setattr(self, self.maps_list[i], None)
-            self.saved = False
-        
-    def callback(self, msg):
-            if not self.saved:
-                arr = np.array(msg.data)
-                np.savetxt('merge_map_data.txt', arr, fmt='%d')
-                self.saved = True
 
+        for i in range(self.n):
+            scan_topic_name = f'/{self.scan_list[i]}'
+            setattr(self, f'scan_subscription_{i}', self.create_subscription(
+                LaserScan, 
+                scan_topic_name, 
+                lambda msg, l=i: self.scan_callback(msg, l), 10))
+            setattr(self, self.scan_list[i], None)
+
+        self.diff_solver = FigureOutDiff(n_agents=self.n, logger=self.get_logger())
+        
     def initial_goal_callback(self):
         if not self.pub_initial_goal_flag:    ###flag 실제로 맵 합치는 것 까지 하면 diff_update랑 해서 수정해야
             msg = Float64MultiArray()
@@ -54,14 +51,17 @@ class MergeMapNode(Node):
             self.initial_goal_pub.publish(msg)
             self.pub_initial_goal_flag = True
 
+    def scan_callback(self, msg, scan_id):
+        setattr(self, self.scan_list[scan_id], msg)
 
     def map_callback(self, msg, map_id):
         setattr(self, self.maps_list[map_id], msg)
-        if all(getattr(self, self.maps_list[j]) is not None for j in range(self.n)if j != map_id):
+        if (all(getattr(self, self.maps_list[j]) is not None for j in range(self.n)if j != map_id)
+            and all(getattr(self, self.scan_list[k]) is not None for k in range(self.n))):
             maps = [getattr(self, self.maps_list[k]) for k in range(self.n)]
-            # self.figure_out_diff(*maps)
+            scans = [getattr(self, self.scan_list[k]) for k in range(self.n)]
             if not self.diff_solver.diff_updated:
-                self.theta, self.xd, self.yd = self.diff_solver.figure_out_diff(*maps)
+                self.theta, self.xd, self.yd = self.diff_solver.figure_out_diff(maps, scans)
 
             if self.diff_solver.diff_updated:
                 rotated_maps = [self.rotate_map(getattr(self, self.maps_list[k]), self.theta[k]) for k in range(self.n)]  

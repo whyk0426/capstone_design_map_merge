@@ -50,6 +50,9 @@ def generate_launch_description():
                 ("/map0", "/Lima/map"),
                 # ("/map1", "/Alpha/map"),
                 ("/map1", "/Alpha/map"),
+
+                ("/scan0", "/Lima/scan"),
+                ("/scan1", "/Alpha/scan"),
                 ],
         ),
          Node(
@@ -95,8 +98,7 @@ def generate_launch_description():
             executable='static_transform_publisher',
             name='static_transform_publisher',
             output='screen',
-            arguments=['1', '-2', '0', '0', '0', '0', 'map', 'Alpha_map']
+            arguments=['1.0', '0', '0', '0', '0', '0', 'map', 'Alpha_map']
         ),
 
-      
     ])

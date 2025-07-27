@@ -50,7 +50,7 @@ def generate_launch_description():
             arguments=['-configuration_directory', cartographer_config_dir,
                        '-configuration_basename', configuration_basename,
                        
-                       '--ros-args', '--log-level', 'WARN'  ####추가
+                    #    '--ros-args', '--log-level', 'WARN'  ####추가
                        ]),
             
         DeclareLaunchArgument(
