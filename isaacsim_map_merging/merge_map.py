@@ -147,12 +147,16 @@ class MergeMapNode(Node):
                     if value == -1:
                         continue  # -1이면 아예 추가 안함
                     if merged_map.data[merged_i] == -1:
-                        ratio[merged_i] = 1
+                        # ratio[merged_i] = 1
                         merged_map.data[merged_i] = maps[k].data[i]
-                    else: 
-                        ratio[merged_i] += 1  
-                        merged_map.data[merged_i] = int(((ratio[merged_i] - 1) / ratio[merged_i]) * merged_map.data[merged_i] 
-                                                        + (1 / ratio[merged_i]) * maps[k].data[i])  
+                    elif merged_map.data[merged_i] <= 50:
+                        merged_map.data[merged_i] = min(merged_map.data[merged_i], maps[k].data[i])
+                    else:
+                        merged_map.data[merged_i] = max(merged_map.data[merged_i], maps[k].data[i])
+                    # else: 
+                    #     ratio[merged_i] += 1  
+                    #     merged_map.data[merged_i] = int(((ratio[merged_i] - 1) / ratio[merged_i]) * merged_map.data[merged_i] 
+                    #                                     + (1 / ratio[merged_i]) * maps[k].data[i])  
 
         return merged_map
 

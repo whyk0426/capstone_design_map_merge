@@ -1,8 +1,6 @@
-from nav_msgs.msg import OccupancyGrid
-from sklearn.cluster import DBSCAN
+# from nav_msgs.msg import OccupancyGrid
 import numpy as np
 import math
-import copy
 import time
 
 PI = math.pi
@@ -50,6 +48,7 @@ class FigureOutDiff:
                     delta_theta = th1 - th0 - PI
                     delta_theta = round((delta_theta + PI) % (2 * PI) - PI, 2)
                     # r, theta를 x, y로 변환
+                    x0, y0 = r0 * np.cos(th0), r0 * np.sin(th0)
                     x1, y1 = r1 * np.cos(th1), r1 * np.sin(th1)
                     self.matched_transforms.append((-x1, -y1, delta_theta))
 

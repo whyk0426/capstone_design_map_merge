@@ -29,6 +29,7 @@ setup(
             # 'goal_publisher = isaacsim_map_merging.goal_publisher:main',
             'merge_map = isaacsim_map_merging.merge_map:main',
             'real_goal_publisher = isaacsim_map_merging.real_goal_publisher:main',
+            'frontier_publisher = isaacsim_map_merging.frontier_publisher:main',
         ],
     },
 )

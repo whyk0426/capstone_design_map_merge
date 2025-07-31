@@ -68,22 +68,30 @@ def generate_launch_description():
         #     parameters=[{'use_sim_time': True},
         #                 ],
         # ),
+
         Node(
             package='isaacsim_map_merging',
-            namespace='Lima',
-            executable='real_goal_publisher',
-            parameters=[{'use_sim_time': True},
-                        {'robot_frame': 'Lima_base_link'},
+            executable='frontier_publisher',
+            parameters=[{'use_sim_time': True}
+                        
                         ],
         ),
-        Node(
-            package='isaacsim_map_merging',
-            namespace='Alpha',
-            executable='real_goal_publisher',
-            parameters=[{'use_sim_time': True},
-                        {'robot_frame': 'Alpha_base_link'},
-                        ],
-        ),
+        # Node(
+        #     package='isaacsim_map_merging',
+        #     namespace='Lima',
+        #     executable='real_goal_publisher',
+        #     parameters=[{'use_sim_time': True},
+        #                 {'robot_frame': 'Lima_base_link'},
+        #                 ],
+        # ),
+        # Node(
+        #     package='isaacsim_map_merging',
+        #     namespace='Alpha',
+        #     executable='real_goal_publisher',
+        #     parameters=[{'use_sim_time': True},
+        #                 {'robot_frame': 'Alpha_base_link'},
+        #                 ],
+        # ),
 
         Node(
             package='tf2_ros',
@@ -98,7 +106,7 @@ def generate_launch_description():
             executable='static_transform_publisher',
             name='static_transform_publisher',
             output='screen',
-            arguments=['1.0', '0', '0', '0', '0', '0', 'map', 'Alpha_map']
+            arguments=['1.0', '-2.0', '0', '0', '0', '0', 'map', 'Alpha_map']
         ),
 
     ])
