@@ -30,6 +30,7 @@ setup(
             'merge_map = isaacsim_map_merging.merge_map:main',
             'real_goal_publisher = isaacsim_map_merging.real_goal_publisher:main',
             'frontier_publisher = isaacsim_map_merging.frontier_publisher:main',
+            # 'tf_broadcaster = isaacsim_map_merging.tf_broadcaster:main',
         ],
     },
 )

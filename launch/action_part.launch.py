@@ -53,6 +53,9 @@ def generate_launch_description():
 
                 ("/scan0", "/Lima/scan"),
                 ("/scan1", "/Alpha/scan"),
+
+                ("/odom0", "/Lima/odom"),
+                ("/odom1", "/Alpha/odom"),
                 ],
         ),
          Node(
@@ -62,12 +65,6 @@ def generate_launch_description():
             output='screen',
             arguments=['0', '0', '0', '0', '0', '0', 'map', 'Merge_map']
         ),
-        # Node(
-        #     package='isaacsim_map_merging',
-        #     executable='goal_publisher',
-        #     parameters=[{'use_sim_time': True},
-        #                 ],
-        # ),
 
         Node(
             package='isaacsim_map_merging',
@@ -76,37 +73,21 @@ def generate_launch_description():
                         
                         ],
         ),
+
         # Node(
-        #     package='isaacsim_map_merging',
-        #     namespace='Lima',
-        #     executable='real_goal_publisher',
-        #     parameters=[{'use_sim_time': True},
-        #                 {'robot_frame': 'Lima_base_link'},
-        #                 ],
-        # ),
-        # Node(
-        #     package='isaacsim_map_merging',
-        #     namespace='Alpha',
-        #     executable='real_goal_publisher',
-        #     parameters=[{'use_sim_time': True},
-        #                 {'robot_frame': 'Alpha_base_link'},
-        #                 ],
+        #     package='tf2_ros',
+        #     executable='static_transform_publisher',
+        #     name='static_transform_publisher',
+        #     output='screen',
+        #     arguments=['0', '0', '0', '0', '0', '0', 'map', 'Lima_map']
         # ),
 
-        Node(
-            package='tf2_ros',
-            executable='static_transform_publisher',
-            name='static_transform_publisher',
-            output='screen',
-            arguments=['0', '0', '0', '0', '0', '0', 'map', 'Lima_map']
-        ),
-
-        Node(
-            package='tf2_ros',
-            executable='static_transform_publisher',
-            name='static_transform_publisher',
-            output='screen',
-            arguments=['1.0', '-2.0', '0', '0', '0', '0', 'map', 'Alpha_map']
-        ),
+        # Node(
+        #     package='tf2_ros',
+        #     executable='static_transform_publisher',
+        #     name='static_transform_publisher',
+        #     output='screen',
+        #     arguments=['1.0', '-2.0', '0', '0', '0', '0', 'map', 'Alpha_map']
+        # ),
 
     ])

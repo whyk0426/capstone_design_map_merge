@@ -3,7 +3,7 @@ from rclpy.node import Node
 from nav_msgs.msg import OccupancyGrid
 from sklearn.cluster import DBSCAN
 import numpy as np
-import math
+from capstone_design_interfaces.msg import Info, FrontierInfo, RobotInfo, Position
 from std_msgs.msg import Float64MultiArray
 from scipy.ndimage import binary_dilation
 
@@ -11,8 +11,13 @@ class GoalPublisher(Node):
     def __init__(self):
         super().__init__('goal_publisher')
         self.subscriber = self.create_subscription(OccupancyGrid, '/merge_map', self.map_callback, 10)   
-        self.publisher = self.create_publisher(Float64MultiArray, '/frontiers', 10)
+        self.odom_subscriber = self.create_subscription(Float64MultiArray, '/agent_odom', self.odom_callback, 10) 
+        self.publisher = self.create_publisher(Info, '/information', 10)
 
+        self.n = 2
+        self.odom_msg_ = [0.0] * self.n * 2  
+
+        self.is_odom_arrived = False
 
     def map_callback(self, msg):
 
@@ -22,20 +27,30 @@ class GoalPublisher(Node):
             self.get_logger().info(f"There's no existed frontiers: Exploring End")
             return
         
-        flat_list = []
+        info_msg = Info()
         for (mx, my) in centers:
-            flat_list.append(mx)
-            flat_list.append(my)
+            frontier = FrontierInfo()
+            frontier.position = Position(x=mx, y=my)
+            info_msg.frontiers.append(frontier)
 
-        array_msg = Float64MultiArray()
-        array_msg.data = flat_list
-        self.publisher.publish(array_msg)    
+        for i in range(self.n):
+            robot = RobotInfo()
+            robot.position = Position(x=round(self.odom_msg_[2*i],2), y=round(self.odom_msg_[2*i+1],2))
+            info_msg.robots.append(robot)
 
-        self.get_logger().info(f"Frontier centers: {flat_list}, {len(flat_list)//2}")
+
+        self.publisher.publish(info_msg)    
+
+        frontiers_ = [(f.position.x, f.position.y)for f in info_msg.frontiers]
+        self.get_logger().info(f"Frontier centers: {frontiers_}, {len(info_msg.frontiers)}")
 
         return
-        
+    
+    def odom_callback(self, msg):
+        self.odom_msg_ = list(msg.data)
+        self.is_odom_arrived = True
 
+        
     def find_frontier_centers(self, map_data, obstacle_thresh=50, radius=20, dbscan_eps=2, min_samples=1):
         width = map_data.info.width
         height = map_data.info.height
