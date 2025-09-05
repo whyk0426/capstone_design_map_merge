@@ -8,6 +8,7 @@ Panels:
         - /LaserScan1/Topic1
         - /Map1
         - /Marker1
+        - /MarkerArray1
       Splitter Ratio: 0.3916349709033966
     Tree Height: 787
   - Class: rviz_common/Selection
@@ -447,7 +448,8 @@ Visualization Manager:
       Enabled: true
       Name: Marker
       Namespaces:
-        {}
+        Alpha_goal: true
+        Lima_goal: true
       Topic:
         Depth: 5
         Durability Policy: Volatile
@@ -455,6 +457,18 @@ Visualization Manager:
         History Policy: Keep Last
         Reliability Policy: Reliable
         Value: /goal_marker
+      Value: true
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
+      Name: MarkerArray
+      Namespaces:
+        frontiers: true
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /frontier_markers
       Value: true
   Enabled: true
   Global Options:
@@ -509,11 +523,11 @@ Visualization Manager:
       Invert Z Axis: false
       Name: Current View
       Near Clip Distance: 0.009999999776482582
-      Scale: 92.35546112060547
+      Scale: 72.36869812011719
       Target Frame: <Fixed Frame>
       Value: TopDownOrtho (rviz_default_plugins)
-      X: 0.0023878198117017746
-      Y: -0.17037495970726013
+      X: -2.5755226612091064
+      Y: 4.243687152862549
     Saved: ~
 Window Geometry:
   Displays:

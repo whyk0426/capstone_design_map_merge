@@ -6,6 +6,9 @@ import numpy as np
 from capstone_design_interfaces.msg import Info, FrontierInfo, RobotInfo, Position
 from std_msgs.msg import Float64MultiArray
 from scipy.ndimage import binary_dilation
+from visualization_msgs.msg import Marker, MarkerArray
+from geometry_msgs.msg import Point
+import time
 
 class GoalPublisher(Node):
     def __init__(self):
@@ -13,18 +16,26 @@ class GoalPublisher(Node):
         self.subscriber = self.create_subscription(OccupancyGrid, '/merge_map', self.map_callback, 10)   
         self.odom_subscriber = self.create_subscription(Float64MultiArray, '/agent_odom', self.odom_callback, 10) 
         self.publisher = self.create_publisher(Info, '/information', 10)
+        self.frontier_visualization_publisher = self.create_publisher(MarkerArray, '/frontier_markers', 10)
 
         self.n = 2
         self.odom_msg_ = [0.0] * self.n * 2  
 
+        self.start_time = time.time()
         self.is_odom_arrived = False
 
     def map_callback(self, msg):
 
         centers = self.find_frontier_centers(msg)
         if not centers:
-            self.get_logger().info(f"!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!")
-            self.get_logger().info(f"There's no existed frontiers: Exploring End")
+            total_exploring_time = time.time() - self.start_time
+
+            self.get_logger().info(f"!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!")
+            self.get_logger().info(f"There's no existed frontiers: Exploring End time:{round(total_exploring_time, 2)}")
+
+            
+
+            self.frontier_visualizer([])
             return
         
         info_msg = Info()
@@ -39,7 +50,8 @@ class GoalPublisher(Node):
             info_msg.robots.append(robot)
 
 
-        self.publisher.publish(info_msg)    
+        self.publisher.publish(info_msg)   
+        self.frontier_visualizer(centers, radius=0.3, line_width=0.03, frame_id='map', num_segments=36) 
 
         frontiers_ = [(f.position.x, f.position.y)for f in info_msg.frontiers]
         self.get_logger().info(f"Frontier centers: {frontiers_}, {len(info_msg.frontiers)}")
@@ -103,6 +115,48 @@ class GoalPublisher(Node):
             centers.append((mx, my))
 
         return centers 
+    
+    def frontier_visualizer(self, centers, radius=0.3, line_width=0.03, frame_id='map', num_segments=36):
+        ma = MarkerArray()
+
+        # 기존 마커 지우기
+        clear = Marker()
+        clear.action = Marker.DELETEALL
+        ma.markers.append(clear)
+
+        now = self.get_clock().now().to_msg()
+
+        for idx, (mx, my) in enumerate(centers):
+            m = Marker()
+            m.header.frame_id = frame_id
+            m.header.stamp = now
+            m.ns = "frontiers"
+            m.id = idx
+            m.type = Marker.LINE_STRIP
+            m.action = Marker.ADD
+
+            m.scale.x = line_width
+
+            m.color.r = 0.0
+            m.color.g = 1.0
+            m.color.b = 0.0
+            m.color.a = 1.0
+
+            z = 0.05  # 바닥에서 살짝 띄우기
+
+            # 원 점들 계산
+            points = []
+            for i in range(num_segments + 1):  # +1 해서 원 닫기
+                theta = 2.0 * np.pi * i / num_segments
+                x = mx + radius * np.cos(theta)
+                y = my + radius * np.sin(theta)
+                points.append(Point(x=x, y=y, z=z))
+
+            m.points = points
+            ma.markers.append(m)
+
+        self.frontier_visualization_publisher.publish(ma)
+
 
 
 def main(args=None):

@@ -81,7 +81,7 @@ class FigureOutDiff:
         xd[1] = best_xd if best_xd is not None else 0.0
         yd[1] = best_yd if best_yd is not None else 0.0
 
-        if best_score > 1:
+        if best_score > 100:
             figuring_out_diff_time = time.time() - self.start_time
             self.logger.info(f"@@SUCCESS@@ score {best_score:.3f}{figuring_out_diff_time:.3f}s ")
             self.logger.info(f"theta: {theta}")
